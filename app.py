@@ -1,9 +1,4 @@
-"""Paper Scout -- Gradio entrypoint for Hugging Face Spaces.
 
-Same pipeline as the FastAPI version (app/main.py), same full-precision
-sentence-transformers MiniLM ranking. Only the interface layer differs:
-results are rendered as custom-styled HTML cards inside Gradio Blocks.
-"""
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +15,7 @@ from paperscout.sources import arxiv, openalex, semantic_scholar
 PER_SOURCE_LIMIT = 15
 TOP_K = 20
 
-# Load the embedding model once at startup (Space build already cached it).
+# Load the embedding model once at startup
 load_model()
 
 
@@ -195,4 +190,4 @@ with gr.Blocks(css=CSS, title="Paper Scout") as demo:
     query_box.submit(run_search, inputs=query_box, outputs=[meta_out, results_out])
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(share=True)
