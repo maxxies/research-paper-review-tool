@@ -6,12 +6,15 @@ import html
 
 import gradio as gr
 import httpx
+import spaces
 
 from paperscout.pipeline import query as qp
 from paperscout.pipeline.dedupe import dedupe
 from paperscout.pipeline.ranker import load_model, rank
 from paperscout.sources import arxiv, openalex, semantic_scholar
 
+
+async def run_search(q: str) -> tuple[str, str]:
 PER_SOURCE_LIMIT = 15
 TOP_K = 20
 
@@ -19,6 +22,7 @@ TOP_K = 20
 load_model()
 
 
+@spaces.GPU(duration=0)
 async def run_search(q: str) -> tuple[str, str]:
     """Returns (meta_line_html, results_html)."""
     q = (q or "").strip()
