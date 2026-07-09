@@ -14,7 +14,6 @@ from paperscout.pipeline.ranker import load_model, rank
 from paperscout.sources import arxiv, openalex, semantic_scholar
 
 
-async def run_search(q: str) -> tuple[str, str]:
 PER_SOURCE_LIMIT = 15
 TOP_K = 20
 
