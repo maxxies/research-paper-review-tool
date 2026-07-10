@@ -6,6 +6,7 @@ import html
 
 import gradio as gr
 import httpx
+import spaces
 
 from paperscout.pipeline import query as qp
 from paperscout.pipeline.dedupe import dedupe
@@ -19,7 +20,7 @@ TOP_K = 20
 # Load the embedding model once at startup
 load_model()
 
-
+@spaces.GPU
 async def run_search(q: str) -> tuple[str, str]:
     """Returns (meta_line_html, results_html)."""
     q = (q or "").strip()
