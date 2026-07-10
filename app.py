@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import asyncio
@@ -13,15 +12,24 @@ from paperscout.pipeline.dedupe import dedupe
 from paperscout.pipeline.ranker import load_model, rank
 from paperscout.sources import arxiv, openalex, semantic_scholar
 
-
 PER_SOURCE_LIMIT = 15
 TOP_K = 20
 
-# Load the embedding model once at startup
-load_model()
 
 @spaces.GPU
-async def run_search(q: str) -> tuple[str, str]:
+def run_search(q: str) -> tuple[str, str]:
+    """Synchronous ZeroGPU entry point.
+
+    ZeroGPU runs this function in a separate worker process and expects a
+    plain (non-async) callable. We drive the async retrieval pipeline with
+    asyncio.run() inside, and load the model here so it lives in the worker
+    that actually executes the search rather than the import-time process.
+    """
+    load_model()
+    return asyncio.run(_search_async(q))
+
+
+async def _search_async(q: str) -> tuple[str, str]:
     """Returns (meta_line_html, results_html)."""
     q = (q or "").strip()
     if len(q) < 3:
