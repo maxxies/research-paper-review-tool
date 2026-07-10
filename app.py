@@ -6,7 +6,6 @@ import html
 
 import gradio as gr
 import httpx
-import spaces
 
 from paperscout.pipeline import query as qp
 from paperscout.pipeline.dedupe import dedupe
@@ -21,7 +20,6 @@ TOP_K = 20
 load_model()
 
 
-@spaces.GPU(duration=0)
 async def run_search(q: str) -> tuple[str, str]:
     """Returns (meta_line_html, results_html)."""
     q = (q or "").strip()
@@ -193,4 +191,4 @@ with gr.Blocks(css=CSS, title="Paper Scout") as demo:
     query_box.submit(run_search, inputs=query_box, outputs=[meta_out, results_out])
 
 if __name__ == "__main__":
-    demo.launch(share=True)
+    demo.launch()
