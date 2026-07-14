@@ -1,8 +1,3 @@
-"""Cross-source deduplication.
-
-Papers frequently appear in all three sources. Prefer the copy with the
-richest metadata (longest abstract wins; keep citation counts if present).
-"""
 from __future__ import annotations
 
 import re

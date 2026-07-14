@@ -3,7 +3,10 @@
 Unauthenticated access is rate-limited (shared pool); failures degrade
 gracefully to an empty list so the other sources still serve results.
 """
+
 from __future__ import annotations
+
+import os
 
 import httpx
 
@@ -15,8 +18,12 @@ _FIELDS = "title,abstract,url,year,authors,externalIds,publicationTypes,citation
 
 async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list[Paper]:
     params = {"query": query, "limit": limit, "fields": _FIELDS}
+    headers = {}
+    api_key = os.environ.get("S2_API_KEY", "")
+    if api_key:
+        headers["x-api-key"] = api_key
     try:
-        r = await client.get(_BASE, params=params, timeout=12)
+        r = await client.get(_BASE, params=params, timeout=12, headers=headers)
         r.raise_for_status()
         data = r.json()
     except (httpx.HTTPError, ValueError):

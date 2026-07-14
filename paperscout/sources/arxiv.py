@@ -1,4 +1,5 @@
 """arXiv client -- free Atom API, no key required."""
+
 from __future__ import annotations
 
 import re
@@ -37,11 +38,12 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list
         abstract = _text(entry, "atom:summary")
         url = _text(entry, "atom:id")
         published = _text(entry, "atom:published")
-        year = int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else None
-        authors = [
-            _text(a, "atom:name")
-            for a in entry.findall("atom:author", _NS)
-        ][:8]
+        year = (
+            int(published[:4])
+            if len(published) >= 4 and published[:4].isdigit()
+            else None
+        )
+        authors = [_text(a, "atom:name") for a in entry.findall("atom:author", _NS)][:8]
 
         pdf_url = ""
         doi = ""

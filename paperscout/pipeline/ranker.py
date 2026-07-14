@@ -1,34 +1,49 @@
-"""Semantic ranking with a local bi-encoder (all-MiniLM-L6-v2, ~80MB, CPU).
+"""Semantic ranking: bi-encoder retrieval + cross-encoder reranking.
 
-The FULL natural-language query (not the keyword-stripped variant) is
-embedded against "title. abstract" for each paper -- descriptive project
-queries are exactly where embeddings beat keyword APIs.
+Stage 1 (bi-encoder, all-MiniLM-L6-v2, full precision): embeds the query
+and every title+abstract, cosine similarity, keeps the top RERANK_POOL.
 
-Review intent is handled as a soft boost plus optional hard filter:
-semantic similarity alone can't reliably tell a survey from a regular
-paper, so we use the deterministic is_review flag from the sources.
+Stage 2 (cross-encoder, ms-marco-MiniLM-L-6-v2): reads each (query, doc)
+pair *jointly* -- far more accurate than comparing pre-computed vectors --
+and produces the final relevance score (sigmoid of the logit, 0-1).
 """
+
 from __future__ import annotations
 
 import re
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
+import torch
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
 from ..models import Paper
 
-_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-_model: SentenceTransformer | None = None
+_BI_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+_CROSS_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+RERANK_POOL = 100 
+
+_bi: SentenceTransformer | None = None
+_cross: CrossEncoder | None = None
 
 _REVIEW_TITLE = re.compile(r"\b(survey|review|overview)\b", re.IGNORECASE)
 
 
-def load_model() -> SentenceTransformer:
-    """Load once at startup (avoids first-query latency spikes)."""
-    global _model
-    if _model is None:
-        _model = SentenceTransformer(_MODEL_NAME, device="cpu")
-    return _model
+def _device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def load_model() -> None:
+    """Load both models once per worker process."""
+    global _bi, _cross
+    dev = _device()
+    if _bi is None:
+        _bi = SentenceTransformer(_BI_MODEL, device=dev)
+    if _cross is None:
+        _cross = CrossEncoder(_CROSS_MODEL, device=dev, max_length=384)
+
+
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-x))
 
 
 def rank(
@@ -39,31 +54,39 @@ def rank(
 ) -> list[Paper]:
     if not papers:
         return []
-
-    model = load_model()
+    load_model()
+    assert _bi is not None and _cross is not None
 
     docs = [f"{p.title}. {p.abstract[:1200]}".strip() for p in papers]
-    q_emb = model.encode([query], normalize_embeddings=True)
-    d_emb = model.encode(docs, normalize_embeddings=True, batch_size=32)
+
+    # ---- Stage 1: bi-encoder shortlist -------------------------------
+    q_emb = _bi.encode([query], normalize_embeddings=True)
+    d_emb = _bi.encode(docs, normalize_embeddings=True, batch_size=64)
     sims = (d_emb @ q_emb.T).ravel()
 
-    for p, s in zip(papers, sims):
+    order = np.argsort(-sims)[: min(RERANK_POOL, len(papers))]
+    shortlist = [papers[i] for i in order]
+    shortlist_docs = [docs[i] for i in order]
+
+    # ---- Stage 2: cross-encoder rerank -------------------------------
+    pairs = [(query, d) for d in shortlist_docs]
+    logits = np.asarray(_cross.predict(pairs, batch_size=32))
+    cross_scores = _sigmoid(logits)
+
+    for p, s in zip(shortlist, cross_scores):
         score = float(s)
         is_reviewish = p.is_review or bool(_REVIEW_TITLE.search(p.title))
         if review_intent and is_reviewish:
-            score += 0.15  # soft boost so surveys rise to the top
-        # papers without abstracts rank on title alone; small penalty for
-        # the missing evidence rather than excluding them outright
+            score += 0.15
         if not p.abstract:
             score -= 0.05
         p.score = round(score, 4)
         p.is_review = is_reviewish
 
-    ranked = sorted(papers, key=lambda p: p.score, reverse=True)
+    ranked = sorted(shortlist, key=lambda p: p.score, reverse=True)
 
     if review_intent:
         reviews = [p for p in ranked if p.is_review]
-        # hard filter only when it doesn't starve results
         if len(reviews) >= 5:
             ranked = reviews
 

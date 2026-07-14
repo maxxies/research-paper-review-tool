@@ -2,6 +2,7 @@
 and are reconstructed here. Include a mailto param to join the polite pool
 (faster, more reliable): set OPENALEX_MAILTO env var.
 """
+
 from __future__ import annotations
 
 import os
@@ -48,9 +49,15 @@ async def search(
     for item in data.get("results") or []:
         oa = item.get("open_access") or {}
         loc = item.get("primary_location") or {}
+        oa_id = (item.get("id") or "").rsplit("/", 1)[-1]
+        refs = [w.rsplit("/", 1)[-1] for w in (item.get("referenced_works") or [])][
+            :100
+        ]
         papers.append(
             Paper(
                 title=item.get("display_name") or "",
+                openalex_id=oa_id,
+                referenced_works=refs,
                 abstract=_rebuild_abstract(item.get("abstract_inverted_index")),
                 url=(loc.get("landing_page_url") or item.get("id") or ""),
                 pdf_url=oa.get("oa_url") or "",

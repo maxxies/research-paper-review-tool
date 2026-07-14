@@ -1,12 +1,3 @@
-"""Query understanding: cleaning, intent detection, and expansion.
-
-This is the highest-leverage part of the pipeline. The semantic ranker can
-only rank what the source APIs return, so we send several keyword-friendly
-variants of the user's query to maximise recall, while keeping the full
-natural-language query for embedding-based ranking.
-
-Everything here is deterministic and free -- no LLM calls.
-"""
 from __future__ import annotations
 
 import re
@@ -31,24 +22,61 @@ _REVIEW_TERMS = re.compile(
 )
 
 _STOPWORDS = {
-    "a", "an", "the", "of", "on", "in", "for", "to", "with", "and", "or",
-    "using", "based", "about", "via", "by", "from", "into", "that", "this",
-    "is", "are", "be", "as", "at", "its", "their", "how", "what", "which",
+    "a",
+    "an",
+    "the",
+    "of",
+    "on",
+    "in",
+    "for",
+    "to",
+    "with",
+    "and",
+    "or",
+    "using",
+    "based",
+    "about",
+    "via",
+    "by",
+    "from",
+    "into",
+    "that",
+    "this",
+    "is",
+    "are",
+    "be",
+    "as",
+    "at",
+    "its",
+    "their",
+    "how",
+    "what",
+    "which",
 }
 
 # Small domain synonym map for common ML/audio/vision phrasings.
 # Deliberately conservative: only expansions that rarely hurt precision.
 _SYNONYMS: dict[str, list[str]] = {
-    "audio llms": ["large audio language models", "audio language models", "speech language models"],
+    "audio llms": [
+        "large audio language models",
+        "audio language models",
+        "speech language models",
+    ],
     "audio llm": ["large audio language models", "audio language models"],
     "llms": ["large language models"],
     "llm": ["large language model"],
     "asr": ["automatic speech recognition", "speech recognition"],
     "tts": ["text to speech", "speech synthesis"],
     "mt": ["machine translation"],
-    "perturbations on images": ["adversarial perturbations images", "image corruption robustness"],
+    "perturbations on images": [
+        "adversarial perturbations images",
+        "image corruption robustness",
+    ],
     "image perturbations": ["adversarial perturbations", "image corruption robustness"],
-    "audio perturbations": ["adversarial audio perturbations", "audio corruption robustness"],
+    "audio perturbations": [
+        "adversarial audio perturbations",
+        "audio corruption robustness",
+    ],
     "vlms": ["vision language models"],
     "vlm": ["vision language model"],
     "rl": ["reinforcement learning"],
