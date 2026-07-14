@@ -6,6 +6,7 @@ and every title+abstract, cosine similarity, keeps the top RERANK_POOL.
 Stage 2 (cross-encoder, ms-marco-MiniLM-L-6-v2): reads each (query, doc)
 pair *jointly* -- far more accurate than comparing pre-computed vectors --
 and produces the final relevance score (sigmoid of the logit, 0-1).
+
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from ..models import Paper
 
 _BI_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _CROSS_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-RERANK_POOL = 100 
+RERANK_POOL = 100  # bi-encoder shortlist size fed to the cross-encoder
 
 _bi: SentenceTransformer | None = None
 _cross: CrossEncoder | None = None
@@ -46,12 +47,26 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
 
 
+def encode(texts: list[str]) -> np.ndarray:
+    """L2-normalized embeddings from the bi-encoder (used by HyDE phrase
+    selection as well as ranking)."""
+    load_model()
+    assert _bi is not None
+    return _bi.encode(texts, normalize_embeddings=True, batch_size=64)
+
+
 def rank(
     query: str,
     papers: list[Paper],
     review_intent: bool = False,
     top_k: int = 20,
+    hyde_doc: str = "",
 ) -> list[Paper]:
+    """hyde_doc: optional hypothetical abstract (HyDE). Its embedding is
+    averaged with the query embedding for the bi-encoder shortlist --
+    abstract-shaped vectors match real abstracts better than question-shaped
+    ones. The cross-encoder still scores against the ORIGINAL query, which
+    is the input distribution it was trained on."""
     if not papers:
         return []
     load_model()
@@ -61,6 +76,10 @@ def rank(
 
     # ---- Stage 1: bi-encoder shortlist -------------------------------
     q_emb = _bi.encode([query], normalize_embeddings=True)
+    if hyde_doc:
+        h_emb = _bi.encode([hyde_doc], normalize_embeddings=True)
+        q_emb = q_emb + h_emb
+        q_emb = q_emb / np.linalg.norm(q_emb, axis=1, keepdims=True)
     d_emb = _bi.encode(docs, normalize_embeddings=True, batch_size=64)
     sims = (d_emb @ q_emb.T).ravel()
 
