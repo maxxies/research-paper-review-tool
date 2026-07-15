@@ -1,3 +1,19 @@
+"""Citation map -- Litmaps-style analysis over already-ranked results.
+
+Given the ranked papers from a search (no re-search needed), builds two views
+using the free OpenAlex citation graph:
+
+  FOUNDATIONAL: works cited by several of your results. If 4 of your top
+  papers all cite the same 2019 paper, that's the shared ancestor you
+  should probably read first.
+
+  FRONTIER: recent works that cite several of your results. These sit
+  downstream of your reading list -- where the conversation is going.
+
+All calls are OpenAlex (free). Papers found via arXiv/Crossref/etc. are
+resolved to OpenAlex records by DOI, falling back to title search.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -135,6 +151,13 @@ async def build_citation_map(papers: list[dict]) -> dict:
             if c >= 2
         ]
         co_cited = co_cited[:MAX_FOUNDATIONAL]
+        co_cited_ids = {rid for rid, _ in co_cited}
+
+        edges: list[dict] = []  # {source, target, kind}
+        for s in seeds:
+            for ref in set(s["referenced_works"]):
+                if ref in co_cited_ids:
+                    edges.append({"source": s["id"], "target": ref, "kind": "cites"})
 
         foundational_recs = await asyncio.gather(
             *[_fetch_work(client, rid) for rid, _ in co_cited]
@@ -160,6 +183,14 @@ async def build_citation_map(papers: list[dict]) -> dict:
                 citing_count[wid] += 1
                 citing_rec[wid] = rec
 
+        # record which seeds each citing work connects to (for graph edges)
+        citing_targets: defaultdict[str, set[str]] = defaultdict(set)
+        for s, lst in zip(seeds, citing_lists):
+            for rec in lst:
+                wid = (rec.get("id") or "").rsplit("/", 1)[-1]
+                if wid and wid not in seed_ids:
+                    citing_targets[wid].add(s["id"])
+
         # prefer works citing >=2 seeds; fill remainder with highest-cited single-seed citers
         multi = [(w, c) for w, c in citing_count.most_common() if c >= 2]
         single = [(w, c) for w, c in citing_count.items() if c == 1]
@@ -173,10 +204,23 @@ async def build_citation_map(papers: list[dict]) -> dict:
             b = _brief(citing_rec[wid])
             b["shared_by"] = count
             frontier.append(b)
+            for sid in citing_targets[wid]:
+                edges.append({"source": wid, "target": sid, "kind": "cited_by"})
+
+        seed_briefs = [
+            {
+                "id": s["id"],
+                "title": (nxt.get("title") or s.get("display_name") or ""),
+                "url": nxt.get("url", ""),
+            }
+            for s, nxt in zip(seeds, seeds_in)
+        ]
 
     return {
         "foundational": foundational,
         "frontier": frontier,
+        "seeds": seed_briefs,
+        "edges": edges,
         "resolved": len(seeds),
         "seed_count": len(seeds_in),
     }

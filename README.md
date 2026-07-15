@@ -15,14 +15,16 @@ Semantic research paper search over free public repositories. Describe a topic, 
 
 **Sources:** arXiv · Semantic Scholar · OpenAlex · Crossref · Europe PMC — all free. Optional env vars: `S2_API_KEY` (better Semantic Scholar reliability), `OPENALEX_MAILTO` (OpenAlex/Crossref polite pools).
 
-**Models (all local, free):** Qwen2.5-0.5B-Instruct (HyDE query understanding) · all-MiniLM-L6-v2 (bi-encoder retrieval ranking) · ms-marco-MiniLM-L-6-v2 (cross-encoder reranking). GPU-accelerated when available, CPU-capable otherwise.
+**Models (all local, free):** Qwen2.5-3B-Instruct (multi-HyDE + sub-query decomposition) · BAAI/bge-large-en-v1.5 (bi-encoder retrieval ranking) · BAAI/bge-reranker-large (cross-encoder reranking). ~9 GB on GPU; every model degrades to CPU.
 
 ## System architecture
 
 ```mermaid
 flowchart TD
     Q[/"user query<br/>(natural language, any length)"/] --> INT["intent detection<br/>(review / survey mode)"]
-    Q --> HYDE["HyDE: Qwen2.5-0.5B writes a<br/>hypothetical abstract answering the query"]
+    Q --> HYDE["multi-HyDE: Qwen2.5-3B writes 2<br/>hypothetical abstracts answering the query"]
+    Q --> SUBQ["sub-query decomposition<br/>(Qwen2.5-3B, complex questions span<br/>several literatures)"]
+    SUBQ --> V
     Q --> EXP["clean + expand<br/>(filler stripping, synonym map)"]
     HYDE --> PHR["salient phrase extraction<br/>(KeyBERT-style, bi-encoder scored)"]
     EXP --> V["retrieval variants"]
@@ -40,9 +42,11 @@ flowchart TD
     CR --> DD
     PMC --> DD
 
-    DD --> BI["stage 1 — bi-encoder shortlist<br/>MiniLM cosine, query ⊕ HyDE embedding<br/>top 100"]
+    DD --> BI["stage 1 — bi-encoder shortlist<br/>bge-large cosine, query ⊕ HyDE embeddings<br/>top 100"]
     HYDE -. "embedding averaged<br/>with query" .-> BI
-    BI --> CE["stage 2 — cross-encoder rerank<br/>ms-marco scores (query, abstract) jointly"]
+    DD --> PRF["pseudo-relevance feedback:<br/>mine top abstracts for field phrases,<br/>one more retrieval wave"]
+    PRF --> DD
+    BI --> CE["stage 2 — cross-encoder rerank<br/>bge-reranker scores (query, abstract) jointly"]
     Q -. "original query" .-> CE
     CE --> BOOST["review boost / filter<br/>no-abstract penalty"]
     BOOST --> OUT[/"top 30 ranked papers"/]
@@ -58,7 +62,7 @@ The bi-encoder embeds query and documents independently — fast, scales to hund
 
 ## Citation map
 
-Built on demand from the ranked results already in session state — no re-search. The top 10 results are resolved in the OpenAlex citation graph, then:
+Built on demand from the ranked results already in session state — no re-search. The top 10 results are resolved in the OpenAlex citation graph and rendered as a force-directed SVG graph (server-side networkx layout — clickable nodes, hover tooltips, node size ∝ log citations) above the foundational/frontier lists:
 
 ```mermaid
 flowchart LR
@@ -88,4 +92,4 @@ Runs as a Gradio Space. On ZeroGPU hardware, the `@spaces.GPU`-decorated search 
 
 ## Design notes / known limits
 
-Ranking is abstract-only — conclusions would require PDF downloads, skipped deliberately since abstracts summarize conclusions in practice. Retrieval remains the recall ceiling: the ranker can only order what the keyword APIs return, which is exactly what the HyDE phrases and the synonym map in `paperscout/pipeline/query.py` exist to widen. Sources fail independently and gracefully; the meta line shows per-source counts so a rate-limited source is visible. Query history is session-scoped (free, no storage); persistent history would append to a private HF Dataset via `HF_TOKEN` — free, ~30 lines, add when session scope feels insufficient.
+Ranking is abstract-only — conclusions would require PDF downloads, skipped deliberately since abstracts summarize conclusions in practice. Retrieval remains the recall ceiling: the ranker can only order what the keyword APIs return, which is exactly what the HyDE phrases and the synonym map in `paperscout/pipeline/query.py` exist to widen. Sources fail independently and gracefully; the meta line shows per-source counts and explicit error codes (e.g. `semantic_scholar: HTTP 403`) so auth and rate-limit problems are visible rather than silent. The variant list in the meta line annotates provenance: `*` HyDE-derived, `†` sub-query decomposition, `‡` pseudo-relevance feedback. Query history is session-scoped (free, no storage); persistent history would append to a private HF Dataset via `HF_TOKEN` — free, ~30 lines, add when session scope feels insufficient.

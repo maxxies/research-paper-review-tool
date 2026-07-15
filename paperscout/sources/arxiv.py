@@ -14,7 +14,12 @@ _NS = {"atom": "http://www.w3.org/2005/Atom"}
 _REVIEW_TITLE = re.compile(r"\b(survey|review|overview)\b", re.IGNORECASE)
 
 
-async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list[Paper]:
+async def search(
+    client: httpx.AsyncClient,
+    query: str,
+    limit: int = 20,
+    errors: list[str] | None = None,
+) -> list[Paper]:
     params = {
         "search_query": f"all:{query}",
         "start": 0,
@@ -24,12 +29,20 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list
     try:
         r = await client.get(_BASE, params=params, timeout=12)
         r.raise_for_status()
-    except httpx.HTTPError:
+    except httpx.HTTPStatusError as e:
+        if errors is not None:
+            errors.append(f"arxiv: HTTP {e.response.status_code}")
+        return []
+    except httpx.HTTPError as e:
+        if errors is not None:
+            errors.append(f"arxiv: {type(e).__name__}")
         return []
 
     try:
         root = ET.fromstring(r.text)
     except ET.ParseError:
+        if errors is not None:
+            errors.append("arxiv: ParseError")
         return []
 
     papers: list[Paper] = []

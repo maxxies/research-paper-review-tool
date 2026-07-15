@@ -16,7 +16,12 @@ _BASE = "https://api.semanticscholar.org/graph/v1/paper/search"
 _FIELDS = "title,abstract,url,year,authors,externalIds,publicationTypes,citationCount,openAccessPdf"
 
 
-async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list[Paper]:
+async def search(
+    client: httpx.AsyncClient,
+    query: str,
+    limit: int = 20,
+    errors: list[str] | None = None,
+) -> list[Paper]:
     params = {"query": query, "limit": limit, "fields": _FIELDS}
     headers = {}
     api_key = os.environ.get("S2_API_KEY", "")
@@ -26,7 +31,13 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 20) -> list
         r = await client.get(_BASE, params=params, timeout=12, headers=headers)
         r.raise_for_status()
         data = r.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as e:
+        if errors is not None:
+            errors.append(f"semantic_scholar: HTTP {e.response.status_code}")
+        return []
+    except (httpx.HTTPError, ValueError) as e:
+        if errors is not None:
+            errors.append(f"semantic_scholar: {type(e).__name__}")
         return []
 
     papers: list[Paper] = []

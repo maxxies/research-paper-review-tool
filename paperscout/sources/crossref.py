@@ -24,7 +24,12 @@ def _clean_abstract(raw: str | None) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-async def search(client: httpx.AsyncClient, query: str, limit: int = 15) -> list[Paper]:
+async def search(
+    client: httpx.AsyncClient,
+    query: str,
+    limit: int = 15,
+    errors: list[str] | None = None,
+) -> list[Paper]:
     params: dict = {
         "query": query,
         "rows": limit,
@@ -36,7 +41,13 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 15) -> list
         r = await client.get(_BASE, params=params, timeout=12)
         r.raise_for_status()
         data = r.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as e:
+        if errors is not None:
+            errors.append(f"crossref: HTTP {e.response.status_code}")
+        return []
+    except (httpx.HTTPError, ValueError) as e:
+        if errors is not None:
+            errors.append(f"crossref: {type(e).__name__}")
         return []
 
     papers: list[Paper] = []

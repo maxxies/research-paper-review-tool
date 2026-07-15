@@ -14,7 +14,12 @@ _BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 _REVIEW_TITLE = re.compile(r"\b(survey|review|overview|meta-analysis)\b", re.IGNORECASE)
 
 
-async def search(client: httpx.AsyncClient, query: str, limit: int = 15) -> list[Paper]:
+async def search(
+    client: httpx.AsyncClient,
+    query: str,
+    limit: int = 15,
+    errors: list[str] | None = None,
+) -> list[Paper]:
     params = {
         "query": query,
         "format": "json",
@@ -25,7 +30,13 @@ async def search(client: httpx.AsyncClient, query: str, limit: int = 15) -> list
         r = await client.get(_BASE, params=params, timeout=12)
         r.raise_for_status()
         data = r.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as e:
+        if errors is not None:
+            errors.append(f"europepmc: HTTP {e.response.status_code}")
+        return []
+    except (httpx.HTTPError, ValueError) as e:
+        if errors is not None:
+            errors.append(f"europepmc: {type(e).__name__}")
         return []
 
     papers: list[Paper] = []

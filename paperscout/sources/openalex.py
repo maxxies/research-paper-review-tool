@@ -31,6 +31,7 @@ async def search(
     query: str,
     limit: int = 20,
     reviews_only: bool = False,
+    errors: list[str] | None = None,
 ) -> list[Paper]:
     params: dict = {"search": query, "per-page": limit}
     if reviews_only:
@@ -42,7 +43,13 @@ async def search(
         r = await client.get(_BASE, params=params, timeout=12)
         r.raise_for_status()
         data = r.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as e:
+        if errors is not None:
+            errors.append(f"openalex: HTTP {e.response.status_code}")
+        return []
+    except (httpx.HTTPError, ValueError) as e:
+        if errors is not None:
+            errors.append(f"openalex: {type(e).__name__}")
         return []
 
     papers: list[Paper] = []

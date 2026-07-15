@@ -7,6 +7,8 @@ Stage 2 (cross-encoder, ms-marco-MiniLM-L-6-v2): reads each (query, doc)
 pair *jointly* -- far more accurate than comparing pre-computed vectors --
 and produces the final relevance score (sigmoid of the logit, 0-1).
 
+Both models auto-use CUDA when available (ZeroGPU grants it inside the
+@spaces.GPU-decorated function that calls rank()).
 """
 
 from __future__ import annotations
@@ -19,9 +21,13 @@ from sentence_transformers import CrossEncoder, SentenceTransformer
 
 from ..models import Paper
 
-_BI_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-_CROSS_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+_BI_MODEL = "BAAI/bge-large-en-v1.5"
+_CROSS_MODEL = "BAAI/bge-reranker-large"
 RERANK_POOL = 100  # bi-encoder shortlist size fed to the cross-encoder
+
+# bge-*-en-v1.5 models embed queries with this instruction prefix;
+# documents (and symmetric phrase comparisons) are embedded bare.
+_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 _bi: SentenceTransformer | None = None
 _cross: CrossEncoder | None = None
@@ -40,7 +46,7 @@ def load_model() -> None:
     if _bi is None:
         _bi = SentenceTransformer(_BI_MODEL, device=dev)
     if _cross is None:
-        _cross = CrossEncoder(_CROSS_MODEL, device=dev, max_length=384)
+        _cross = CrossEncoder(_CROSS_MODEL, device=dev, max_length=512)
 
 
 def _sigmoid(x: np.ndarray) -> np.ndarray:
@@ -60,13 +66,13 @@ def rank(
     papers: list[Paper],
     review_intent: bool = False,
     top_k: int = 20,
-    hyde_doc: str = "",
+    hyde_docs: list[str] | None = None,
 ) -> list[Paper]:
-    """hyde_doc: optional hypothetical abstract (HyDE). Its embedding is
-    averaged with the query embedding for the bi-encoder shortlist --
-    abstract-shaped vectors match real abstracts better than question-shaped
-    ones. The cross-encoder still scores against the ORIGINAL query, which
-    is the input distribution it was trained on."""
+    """hyde_docs: optional hypothetical abstracts (multi-HyDE). Their mean
+    embedding is averaged with the query embedding for the bi-encoder
+    shortlist -- abstract-shaped vectors match real abstracts better than
+    question-shaped ones. The cross-encoder still scores against the
+    ORIGINAL query, which is the input distribution it was trained on."""
     if not papers:
         return []
     load_model()
@@ -75,9 +81,11 @@ def rank(
     docs = [f"{p.title}. {p.abstract[:1200]}".strip() for p in papers]
 
     # ---- Stage 1: bi-encoder shortlist -------------------------------
-    q_emb = _bi.encode([query], normalize_embeddings=True)
-    if hyde_doc:
-        h_emb = _bi.encode([hyde_doc], normalize_embeddings=True)
+    q_emb = _bi.encode([_QUERY_PREFIX + query], normalize_embeddings=True)
+    if hyde_docs:
+        h_emb = _bi.encode(hyde_docs, normalize_embeddings=True).mean(
+            axis=0, keepdims=True
+        )
         q_emb = q_emb + h_emb
         q_emb = q_emb / np.linalg.norm(q_emb, axis=1, keepdims=True)
     d_emb = _bi.encode(docs, normalize_embeddings=True, batch_size=64)
